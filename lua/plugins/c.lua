@@ -45,14 +45,18 @@ local function build_and_run()
       vim.api.nvim_buf_delete(run_buf, { force = true })
     end
 
-    local code_win = vim.api.nvim_get_current_win()
-    vim.cmd("botright 15new")
-    run_buf = vim.api.nvim_get_current_buf()
-    vim.fn.jobstart({ out }, { term = true, cwd = vim.fn.getcwd() })
+    -- Open a full-width split at the bottom without entering it, so focus
+    -- stays in the code window
+    run_buf = vim.api.nvim_create_buf(false, true)
     vim.bo[run_buf].bufhidden = "wipe"
+    vim.api.nvim_open_win(run_buf, false, { split = "below", win = -1, height = 15 })
+
+    -- jobstart(term) runs in the current buffer; buf_call makes run_buf
+    -- current for the call without switching windows
+    vim.api.nvim_buf_call(run_buf, function()
+      vim.fn.jobstart({ out }, { term = true, cwd = vim.fn.getcwd() })
+    end)
     vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = run_buf, desc = "Close output" })
-    -- Keep focus in the code window
-    vim.api.nvim_set_current_win(code_win)
   end)
 end
 

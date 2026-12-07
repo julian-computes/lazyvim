@@ -7,3 +7,6 @@ if vim.env.SSH_CONNECTION then
   vim.opt.clipboard = "unnamedplus"
   vim.g.clipboard = "osc52"
 end
+
+-- Word wrap on by default
+vim.opt.wrap = true

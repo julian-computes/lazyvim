@@ -6,7 +6,8 @@
 --   <leader>gvh  history of the repo
 -- Opens inline (one window, deleted lines drawn in place); g<C-x> switches to
 -- side by side and back.
--- Inside a diffview: q closes it, ]h/[h jump between hunks across files,
+-- Inside a diffview: q closes it, = / - (or ]h/[h) jump between hunks across
+-- files (in the file panel, = / - open the next / previous file),
 -- <tab>/<s-tab> move between files, g? shows all keys.
 
 local function diffview_toggle(args)
@@ -18,6 +19,23 @@ local function diffview_toggle(args)
 end
 
 local close = { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close Diffview" } }
+
+-- In the file panels, = / - open the next / previous file (in the diff
+-- itself they jump between hunks, below).
+local panel_keys = {
+  {
+    "n",
+    "=",
+    function() require("diffview.actions").select_next_entry() end,
+    { desc = "Open the next file" },
+  },
+  {
+    "n",
+    "-",
+    function() require("diffview.actions").select_prev_entry() end,
+    { desc = "Open the previous file" },
+  },
+}
 
 -- Hunks the inline (unified) layout has drawn in the current buffer, as
 -- 1-based lines, or nil when the buffer isn't showing an inline diff.
@@ -142,10 +160,11 @@ return {
     opts = {
       enhanced_diff_hl = true,
       view = {
-        -- One window with deleted lines drawn inline (unified diff).
-        default = { layout = "diff1_inline" },
-        file_history = { layout = "diff1_inline" },
-        merge_tool = { layout = "diff3_mixed" },
+        -- One window with deleted lines drawn inline (unified diff). Open with
+        -- the cursor in the diff, not the file panel.
+        default = { layout = "diff1_inline", focus_diff = true },
+        file_history = { layout = "diff1_inline", focus_diff = true },
+        merge_tool = { layout = "diff3_mixed", focus_diff = true },
         -- g<C-x> switches between inline and side by side.
         cycle_layouts = { default = { "diff1_inline", "diff2_horizontal" } },
       },
@@ -154,9 +173,36 @@ return {
           close,
           { "n", "]h", hunk(1), { desc = "Next hunk (across files)" } },
           { "n", "[h", hunk(-1), { desc = "Prev hunk (across files)" } },
+          { "n", "=", hunk(1), { desc = "Next hunk (across files)" } },
+          { "n", "-", hunk(-1), { desc = "Prev hunk (across files)" } },
         },
-        file_panel = { close },
-        file_history_panel = { close },
+        file_panel = { close, unpack(panel_keys) },
+        file_history_panel = { close, unpack(panel_keys) },
+      },
+      hooks = {
+        -- File history ignores focus_diff when its first file is already chosen
+        -- before the commit list loads, so move into the diff ourselves.
+        view_opened = function(view)
+          if not view.panel.num_items then
+            return -- not a file history view
+          end
+          local tries = 0
+          local function focus()
+            tries = tries + 1
+            local layout = view.cur_layout
+            local ready = view.panel:cur_file() and layout and layout:is_files_loaded()
+            if not ready then
+              return tries < 250 and vim.defer_fn(focus, 20) or nil
+            end
+            local win = layout:get_main_win().id
+            if vim.api.nvim_get_current_tabpage() ~= view.tabpage or not vim.api.nvim_win_is_valid(win) then
+              return
+            end
+            local first = vim.api.nvim_win_call(win, hunk_starts)[1]
+            jump(win, first or 1)
+          end
+          vim.defer_fn(focus, 20)
+        end,
       },
     },
   },

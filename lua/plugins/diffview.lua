@@ -1,7 +1,7 @@
 -- Side-by-side git review (diffview.nvim), all under <leader>gv:
 --   <leader>gvv  toggle: working tree vs index (staged + unstaged)
 --   <leader>gvb  this branch vs its merge-base with origin
---   <leader>gvr  diff against a ref you type (branch, tag, HEAD~3, a..b)
+--   <leader>gvr  diff against a commit picked from the log
 --   <leader>gvf  history of the current file
 --   <leader>gvh  history of the repo
 -- Inside a diffview: q closes it, <tab>/<s-tab> move between files, g? shows all keys.
@@ -27,13 +27,17 @@ return {
       {
         "<leader>gvr",
         function()
-          vim.ui.input({ prompt = "Diff against ref: " }, function(ref)
-            if ref and ref ~= "" then
-              vim.cmd("DiffviewOpen " .. ref)
-            end
-          end)
+          Snacks.picker.git_log({
+            title = "Diff against commit",
+            confirm = function(picker, item)
+              picker:close()
+              if item and item.commit then
+                vim.cmd("DiffviewOpen " .. item.commit)
+              end
+            end,
+          })
         end,
-        desc = "Diff against ref",
+        desc = "Diff against commit",
       },
       { "<leader>gvf", "<cmd>DiffviewFileHistory %<cr>", desc = "File history" },
       { "<leader>gvh", "<cmd>DiffviewFileHistory<cr>", desc = "Repo history" },

@@ -1,9 +1,11 @@
--- Side-by-side git review (diffview.nvim), all under <leader>gv:
+-- Git review (diffview-plus.nvim, a maintained diffview fork), all under <leader>gv:
 --   <leader>gvv  toggle: working tree vs index (staged + unstaged)
 --   <leader>gvb  this branch vs its merge-base with origin
 --   <leader>gvr  diff against a commit picked from the log
 --   <leader>gvf  history of the current file
 --   <leader>gvh  history of the repo
+-- Opens inline (one window, deleted lines drawn in place); g<C-x> switches to
+-- side by side and back.
 -- Inside a diffview: q closes it, ]h/[h jump between hunks across files,
 -- <tab>/<s-tab> move between files, g? shows all keys.
 
@@ -17,9 +19,27 @@ end
 
 local close = { "n", "q", "<cmd>DiffviewClose<cr>", { desc = "Close Diffview" } }
 
+-- Hunks the inline (unified) layout has drawn in the current buffer, as
+-- 1-based lines, or nil when the buffer isn't showing an inline diff.
+local function inline_hunk_starts()
+  local inline = package.loaded["diffview.scene.inline_diff"]
+  local buf = vim.api.nvim_get_current_buf()
+  if not (inline and inline.get_hunks(buf)) then
+    return nil
+  end
+  return vim.tbl_map(function(row)
+    return row + 1
+  end, inline.hunk_anchor_rows(buf))
+end
+
 -- First line of every hunk in the current window, as ]c would stop on them:
 -- a changed line after an unchanged one, or a line with deleted lines above it.
+-- The inline layout turns diff mode off, so it uses its own hunk list instead.
 local function hunk_starts()
+  local inline = inline_hunk_starts()
+  if inline then
+    return inline
+  end
   local starts, prev_changed = {}, false
   for l = 1, vim.api.nvim_buf_line_count(0) do
     local filler = vim.fn.diff_filler(l) > 0
@@ -74,17 +94,19 @@ local function hunk(dir)
     local function land()
       local layout = view.cur_layout
       tries = tries + 1
-      if (showing() == before or not layout:is_files_loaded()) and tries < 100 then
+      local win = layout:get_main_win().id
+      -- The inline layout draws its diff after the file loads.
+      local drawn = not layout.name:find("inline")
+        or vim.api.nvim_win_call(win, inline_hunk_starts) ~= nil
+      if (showing() == before or not layout:is_files_loaded() or not drawn) and tries < 100 then
         return vim.defer_fn(land, 20)
       end
-      local win = layout:get_main_win().id
       local target = vim.api.nvim_win_call(win, function()
         local s = hunk_starts()
         return s[dir > 0 and 1 or #s]
       end)
-      if target then
-        jump(win, target)
-      end
+      -- A file added or deleted outright shows no hunks to find: start at the top.
+      jump(win, target or 1)
     end
     vim.defer_fn(land, 20)
   end
@@ -92,7 +114,8 @@ end
 
 return {
   {
-    "sindrets/diffview.nvim",
+    "dlyongemallo/diffview-plus.nvim",
+    version = "*",
     cmd = { "DiffviewOpen", "DiffviewClose", "DiffviewFileHistory" },
     keys = {
       { "<leader>gv", "", desc = "+diff view" },
@@ -118,7 +141,14 @@ return {
     },
     opts = {
       enhanced_diff_hl = true,
-      view = { merge_tool = { layout = "diff3_mixed" } },
+      view = {
+        -- One window with deleted lines drawn inline (unified diff).
+        default = { layout = "diff1_inline" },
+        file_history = { layout = "diff1_inline" },
+        merge_tool = { layout = "diff3_mixed" },
+        -- g<C-x> switches between inline and side by side.
+        cycle_layouts = { default = { "diff1_inline", "diff2_horizontal" } },
+      },
       keymaps = {
         view = {
           close,
@@ -146,7 +176,7 @@ return {
             return vim.fn.maparg(key, "n", false, true)
           end)
           vim.keymap.set("n", key, function()
-            if vim.wo.diff and package.loaded["diffview"] and require("diffview.lib").get_current_view() then
+            if package.loaded["diffview"] and require("diffview.lib").get_current_view() then
               hunk(dir)()
             elseif gitsigns_map.callback then
               gitsigns_map.callback()
